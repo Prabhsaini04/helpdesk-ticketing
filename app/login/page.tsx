@@ -1,4 +1,4 @@
-import { signIn } from "@/auth";
+import { SignInWithMicrosoftButton } from "./SignInWithMicrosoftButton";
 
 export default async function LoginPage({
   searchParams,
@@ -6,6 +6,7 @@ export default async function LoginPage({
   searchParams: Promise<{ callbackUrl?: string }>;
 }) {
   const { callbackUrl } = await searchParams;
+  const resolvedCallbackUrl = callbackUrl || "/";
 
   return (
     <main className="flex flex-1 items-center justify-center bg-surface px-4">
@@ -14,19 +15,7 @@ export default async function LoginPage({
         <p className="mt-2 text-sm text-foreground/70">
           Sign in with your @orionesolutions.in Microsoft account.
         </p>
-        <form
-          action={async () => {
-            "use server";
-            await signIn("microsoft-entra-id", { redirectTo: callbackUrl || "/" });
-          }}
-        >
-          <button
-            type="submit"
-            className="mt-6 w-full rounded bg-foreground px-4 py-2.5 text-sm font-medium text-background transition hover:opacity-90"
-          >
-            Sign in with Microsoft
-          </button>
-        </form>
+        <SignInWithMicrosoftButton callbackUrl={resolvedCallbackUrl} />
       </div>
     </main>
   );
