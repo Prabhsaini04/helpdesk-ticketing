@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --surface: #fafafa;
+  --foreground: #15161a;
+  --border: #e2e2e6;
+  --accent: #d2461f;
+  --sidebar: #15161a;
+  --sidebar-foreground: #f4f4f5;
+  --radius: 4px;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-foreground: var(--foreground);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --radius-DEFAULT: var(--radius);
+  --font-sans: var(--font-work-sans);
+  --font-heading: var(--font-archivo);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+}

@@ -1,0 +1,12 @@
+node_modules
+.next
+.git
+.env
+.env.*
+!.env.example
+.ai-team
+.claude
+CLAUDE.md
+AGENTS.md
+npm-debug.log*
+storage
