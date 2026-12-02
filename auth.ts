@@ -24,6 +24,12 @@ declare module "next-auth" {
 interface ExtendedJWT {
   userId?: string;
   role?: Role;
+  // Raw delegated Graph access token, kept ONLY inside the encrypted JWT —
+  // never added to the `session` callback's return value, so it is never
+  // reachable via the public /api/auth/session endpoint. Read server-side
+  // only, via lib/auth/graphToken.ts, and only for the synchronous
+  // ticket-creation Teams message (ADR-HLP-002) — never refreshed.
+  accessToken?: string;
 }
 
 const ORION_TENANT_ID = process.env.ORION_TENANT_ID ?? "";
@@ -109,6 +115,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         (token as ExtendedJWT).userId = user.id;
         (token as ExtendedJWT).role = user.role;
+        (token as ExtendedJWT).accessToken = account.access_token;
       }
       return token;
     },
