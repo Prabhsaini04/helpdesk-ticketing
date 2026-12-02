@@ -42,6 +42,32 @@ port 8080/8081 were both already in use by other projects at scaffold
 time — see `docker-compose.yml`'s comment and record the actual bound
 port in the org repo's `PROJECT_CONTEXT.md` Environments table).
 
+The `app` image's final runtime stage deliberately excludes the `prisma`
+CLI (only `@prisma/client`'s generated runtime is copied in) — Prisma
+migrations are a one-shot step, not something run inside the long-running
+container (per `DEVOPS/INFRASTRUCTURE-ENG-HLP-001.md` §1). Apply/update
+migrations against the Compose stack like this, from a throwaway
+container built from the Dockerfile's `builder` stage (which has the full,
+version-pinned `prisma` devDependency) attached to the same Docker
+network — never by publishing the `db` port to the host, which the infra
+design deliberately avoids:
+
+```bash
+docker build --target builder -t helpdesk-ticketing-migrator .
+docker run --rm --network helpdesk-ticketing_default \
+  --env-file .env \
+  helpdesk-ticketing-migrator npx prisma migrate deploy
+docker rmi helpdesk-ticketing-migrator
+```
+
+Verified end-to-end on 2026-12-02: `docker compose up -d --build` brought
+up all three containers healthy, the migration step above applied cleanly
+against the real `db` container, `/api/health` returned 200, and
+unauthenticated requests to `/`, `/tickets`, etc. correctly redirected to
+`/login` (which rendered the Microsoft sign-in button) — the full
+request path this MVP's NFRs depend on, short of a real Entra ID tenant
+to complete an actual sign-in against.
+
 ## Project layout
 
 - `app/` — Next.js App Router pages and `app/api/**/route.ts` Route Handlers (all backend logic).
