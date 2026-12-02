@@ -1,0 +1,245 @@
+// Prisma schema for helpdesk-ticketing (ENG-HLP-004)
+// Source of truth: org repo DEVELOPMENT/ENG-HLP-002-implementation-plan.md §2.
+// Single-tenant system (@orionesolutions.in only) — there is no tenantId
+// column; row-level role/ownership scoping (see lib/auth/authorize.ts) is
+// the equivalent control, applied in every query's `where` clause.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  EMPLOYEE
+  TECHNICIAN
+  ADMIN
+}
+
+enum AssetCategory {
+  LAPTOP
+  DESKTOP
+  MONITOR
+  MOBILE
+  NETWORKING
+  ACCESSORY
+  SOFTWARE_LICENSE
+}
+
+enum AssetStatus {
+  IN_STOCK
+  ASSIGNED
+  UNDER_REPAIR
+  RETIRED
+}
+
+enum TicketCategory {
+  HARDWARE
+  SOFTWARE_ACCESS
+  NETWORK_VPN
+  EMAIL_M365
+  OTHER
+}
+
+enum Urgency {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_ON_USER
+  RESOLVED
+  CLOSED
+}
+
+enum CommentVisibility {
+  PUBLIC
+  INTERNAL
+}
+
+enum NotificationChannel {
+  TEAMS_DELEGATED_SYNC
+  TEAMS_WEBHOOK
+  GRAPH_MAIL_SEND
+  SMTP
+  CONSOLE_LOG_FALLBACK
+}
+
+enum NotificationOutcome {
+  SUCCESS
+  FAILURE
+}
+
+model User {
+  id          String    @id @default(uuid())
+  entraUserId String    @unique
+  email       String    @unique
+  fullName    String
+  department  String?
+  role        Role      @default(EMPLOYEE)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  lastLoginAt DateTime?
+
+  custodyEntries   AssetCustodyLog[] @relation("CustodianUser")
+  custodyActions   AssetCustodyLog[] @relation("CustodyActor")
+  currentAssets    Asset[]           @relation("CurrentCustodian")
+  requestedTickets Ticket[]          @relation("Requester")
+  assignedTickets  Ticket[]          @relation("AssignedTechnician")
+  comments         Comment[]
+  routingRules     RoutingRule[]     @relation("RoutingRuleTechnician")
+  auditLogEntries  AuditLog[]        @relation("ActorUser")
+  attachmentsUploaded Attachment[]   @relation("AttachmentUploader")
+
+  @@index([role])
+}
+
+model Asset {
+  id                 String        @id @default(uuid())
+  assetTag           String        @unique
+  category           AssetCategory
+  brand              String
+  model              String
+  serialNumber       String        @unique
+  specs              String?
+  status             AssetStatus   @default(IN_STOCK)
+  purchaseDate       DateTime?
+  warrantyExpiry     DateTime?
+  currentCustodianId String?
+  currentCustodian   User?         @relation("CurrentCustodian", fields: [currentCustodianId], references: [id])
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  custodyLog AssetCustodyLog[]
+  tickets    Ticket[]
+
+  @@index([status])
+  @@index([category])
+  @@index([currentCustodianId])
+}
+
+/// Append-only: rows are created once, and (for check-in) updated exactly
+/// once to set checkedInAt. No delete path is exposed by lib/services.
+model AssetCustodyLog {
+  id           String    @id @default(uuid())
+  assetId      String
+  asset        Asset     @relation(fields: [assetId], references: [id])
+  userId       String
+  user         User      @relation("CustodianUser", fields: [userId], references: [id])
+  checkedOutAt DateTime  @default(now())
+  checkedInAt  DateTime?
+  actorId      String
+  actor        User      @relation("CustodyActor", fields: [actorId], references: [id])
+
+  @@index([assetId])
+  @@index([userId])
+}
+
+model Ticket {
+  id                   String         @id @default(uuid())
+  ticketNumber         String         @unique
+  title                String
+  description          String
+  category             TicketCategory
+  urgency              Urgency
+  status               TicketStatus   @default(OPEN)
+  requesterId          String
+  requester            User           @relation("Requester", fields: [requesterId], references: [id])
+  assignedTechnicianId String?
+  assignedTechnician   User?          @relation("AssignedTechnician", fields: [assignedTechnicianId], references: [id])
+  linkedAssetId        String?
+  linkedAsset          Asset?         @relation(fields: [linkedAssetId], references: [id])
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+  resolvedAt           DateTime?
+
+  comments         Comment[]
+  notificationLogs NotificationLog[]
+
+  @@index([requesterId])
+  @@index([assignedTechnicianId])
+  @@index([status])
+  @@index([category])
+  @@index([urgency])
+}
+
+model Comment {
+  id         String            @id @default(uuid())
+  ticketId   String
+  ticket     Ticket            @relation(fields: [ticketId], references: [id])
+  authorId   String
+  author     User              @relation(fields: [authorId], references: [id])
+  body       String
+  visibility CommentVisibility
+  createdAt  DateTime          @default(now())
+
+  attachments Attachment[]
+
+  @@index([ticketId])
+  @@index([ticketId, visibility])
+}
+
+model Attachment {
+  id               String   @id @default(uuid())
+  commentId        String
+  comment          Comment  @relation(fields: [commentId], references: [id])
+  storedFilename   String   @unique
+  originalFilename String
+  mimeType         String
+  sizeBytes        Int
+  uploadedById     String
+  uploadedBy       User     @relation("AttachmentUploader", fields: [uploadedById], references: [id])
+  createdAt        DateTime @default(now())
+
+  @@index([commentId])
+}
+
+/// Append-only audit trail (REQ-020/021). No update/delete method is exposed
+/// by lib/audit/writeAuditLog.ts. See migration `*_audit_log_immutability`
+/// for the defense-in-depth Postgres trigger.
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actor      User?    @relation("ActorUser", fields: [actorId], references: [id])
+  action     String
+  entityType String
+  entityId   String?
+  beforeJson Json?
+  afterJson  Json?
+  outcome    String
+  timestamp  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([actorId])
+  @@index([timestamp])
+}
+
+model RoutingRule {
+  id           String         @id @default(uuid())
+  category     TicketCategory @unique
+  technicianId String
+  technician   User           @relation("RoutingRuleTechnician", fields: [technicianId], references: [id])
+  updatedById  String
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+}
+
+/// Append-only (REQ-010 channel-success audit trail).
+model NotificationLog {
+  id           String              @id @default(uuid())
+  ticketId     String
+  ticket       Ticket              @relation(fields: [ticketId], references: [id])
+  event        String
+  channel      NotificationChannel
+  recipientRef String
+  outcome      NotificationOutcome
+  errorDetail  String?
+  attemptedAt  DateTime            @default(now())
+
+  @@index([ticketId])
+}
