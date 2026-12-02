@@ -60,6 +60,99 @@ async function main() {
     });
   }
 
+  // Sample employee + a small amount of sample data, so a fresh local
+  // database isn't just empty tables — not real org data, same TBD-
+  // placeholder convention as the accounts above.
+  const employee = await prisma.user.upsert({
+    where: { entraUserId: "TBD-seed-employee" },
+    update: {},
+    create: {
+      entraUserId: "TBD-seed-employee",
+      email: "employee.seed@orionesolutions.in",
+      fullName: "TBD Seed Employee",
+      department: "TBD-department",
+      role: "EMPLOYEE",
+    },
+  });
+
+  const laptop = await prisma.asset.upsert({
+    where: { assetTag: "OES-LTP-DEMO1" },
+    update: {},
+    create: {
+      assetTag: "OES-LTP-DEMO1",
+      category: "LAPTOP",
+      brand: "Dell",
+      model: "Latitude 5440",
+      serialNumber: "TBD-SERIAL-DEMO1",
+      specs: "16GB RAM, 512GB SSD",
+      status: "ASSIGNED",
+      currentCustodianId: employee.id,
+    },
+  });
+  await prisma.assetCustodyLog.upsert({
+    where: { id: "00000000-0000-0000-0000-000000000001" },
+    update: {},
+    create: {
+      id: "00000000-0000-0000-0000-000000000001",
+      assetId: laptop.id,
+      userId: employee.id,
+      actorId: admin.id,
+    },
+  });
+
+  await prisma.ticket.upsert({
+    where: { ticketNumber: "OES-DEMO1" },
+    update: {},
+    create: {
+      ticketNumber: "OES-DEMO1",
+      title: "Laptop screen flickering",
+      description: "The screen flickers intermittently when on battery power.",
+      category: "HARDWARE",
+      urgency: "MEDIUM",
+      status: "OPEN",
+      requesterId: employee.id,
+      assignedTechnicianId: technician.id,
+      linkedAssetId: laptop.id,
+    },
+  });
+
+  const waitingTicket = await prisma.ticket.upsert({
+    where: { ticketNumber: "OES-DEMO2" },
+    update: {},
+    create: {
+      ticketNumber: "OES-DEMO2",
+      title: "Cannot connect to VPN",
+      description: "VPN client fails with error 809 since this morning.",
+      category: "NETWORK_VPN",
+      urgency: "HIGH",
+      status: "WAITING_ON_USER",
+      requesterId: employee.id,
+      assignedTechnicianId: technician.id,
+    },
+  });
+  await prisma.comment.upsert({
+    where: { id: "00000000-0000-0000-0000-000000000002" },
+    update: {},
+    create: {
+      id: "00000000-0000-0000-0000-000000000002",
+      ticketId: waitingTicket.id,
+      authorId: technician.id,
+      body: "Can you confirm which VPN client version you're running?",
+      visibility: "PUBLIC",
+    },
+  });
+  await prisma.comment.upsert({
+    where: { id: "00000000-0000-0000-0000-000000000003" },
+    update: {},
+    create: {
+      id: "00000000-0000-0000-0000-000000000003",
+      ticketId: waitingTicket.id,
+      authorId: technician.id,
+      body: "Checked the firewall logs — nothing unusual on our side yet.",
+      visibility: "INTERNAL",
+    },
+  });
+
   console.log("Seed complete (placeholder data only — see file header).");
   await prisma.$disconnect();
 }
