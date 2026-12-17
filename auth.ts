@@ -1,9 +1,20 @@
 import NextAuth from "next-auth";
 import MicrosoftEntraID from "next-auth/providers/microsoft-entra-id";
+import Credentials from "next-auth/providers/credentials";
 import type { Role } from "@prisma/client";
 import { validateTenant } from "@/lib/auth/tenant";
 import { provisionOrSyncUser } from "@/lib/auth/jit";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
+import { prisma } from "@/lib/prisma";
+
+/**
+ * TEMPORARY LOCAL PREVIEW ONLY — not a real feature, never committed.
+ * Lets you preview the authenticated UI without a real Entra ID app
+ * registration, by signing in directly as one of the two placeholder seed
+ * accounts (prisma/seed.ts) — nothing else. Strictly opt-in via
+ * ENABLE_DEV_PREVIEW_LOGIN=true, which must never be set anywhere real.
+ */
+const DEV_PREVIEW_LOGIN_ENABLED = process.env.ENABLE_DEV_PREVIEW_LOGIN === "true";
 
 declare module "next-auth" {
   interface Session {
@@ -65,10 +76,29 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         };
       },
     }),
+    ...(DEV_PREVIEW_LOGIN_ENABLED
+      ? [
+          Credentials({
+            id: "dev-preview",
+            name: "Local preview (seed accounts only)",
+            credentials: { email: { label: "Seed account email", type: "text" } },
+            async authorize(credentials) {
+              const email = credentials?.email as string | undefined;
+              if (!email) return null;
+              const user = await prisma.user.findUnique({ where: { email } });
+              // Only ever the two placeholder seed accounts — never a real
+              // JIT-provisioned employee record, even with this enabled.
+              if (!user || !user.entraUserId.startsWith("TBD-seed-")) return null;
+              return { id: user.id, email: user.email, name: user.fullName };
+            },
+          }),
+        ]
+      : []),
   ],
   session: { strategy: "jwt" },
   callbacks: {
-    async signIn({ profile }) {
+    async signIn({ account, profile }) {
+      if (account?.provider === "dev-preview") return true; // already restricted in authorize()
       const tid = (profile as { tid?: string } | undefined)?.tid;
       const email = profile?.email;
       const result = validateTenant({ tid, email }, ORION_TENANT_ID, ORION_EMAIL_DOMAIN);
@@ -87,7 +117,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return true;
     },
 
-    async jwt({ token, account, profile }) {
+    async jwt({ token, account, profile, user }) {
+      if (account?.provider === "dev-preview" && user) {
+        const dbUser = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+        (token as ExtendedJWT).userId = dbUser.id;
+        (token as ExtendedJWT).role = dbUser.role;
+        return token;
+      }
       // Only runs the (DB-touching) provisioning step on the actual sign-in
       // request, not on every subsequent token refresh.
       if (account && profile) {
